@@ -7,6 +7,7 @@ cd "$(dirname "$0")"
 [ -z "$PI" ] && [ -f deploy.local ] && . ./deploy.local
 if [ -z "$PI" ]; then echo "Say where the Pi is: echo 'PI=user@address' > deploy.local"; exit 1; fi
 if [ -n "$(git status --porcelain)" ]; then echo "Commit your changes first."; exit 1; fi
+git pull -q --ff-only   # bring in pull requests merged on GitHub
 git push -q
 ssh "$PI" 'set -e; cd ~/reward-hub; git pull -q --ff-only
   ~/.local/bin/uv pip install -q --python .venv/bin/python -r requirements.txt
