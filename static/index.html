@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reward Hub</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <h1>⭐ Reward Hub</h1>
+  <span id="demo" class="pill" hidden>Demo mode</span>
+  <button class="secondary phone-btn" id="phone-btn" type="button">📱 <span class="wide-only">Open on a </span>phone</button>
+  <a class="admin-link" href="/admin">Grown-ups</a>
+</header>
+
+<section id="active" class="active" hidden></section>
+<p id="error" class="banner error" hidden></p>
+
+<!-- step 1: pick a child -->
+<main id="picker" class="wrap-kids">
+  <h2 class="ask">Who are you?</h2>
+  <div id="kids" class="kids"></div>
+</main>
+
+<!-- step 2: that child's rewards (after their password) -->
+<main id="mine" class="wrap-kids" hidden>
+  <div class="me-bar">
+    <span id="me-name"></span>
+    <button class="secondary" id="done">Done</button>
+  </div>
+  <div id="me-card"></div>
+</main>
+
+<div id="pw" class="modal" hidden>
+  <form class="sheet" id="pw-form">
+    <div class="big" id="pw-dot"></div>
+    <h2 id="pw-title"></h2>
+    <input id="pw-input" type="password" autocomplete="off" placeholder="Your password">
+    <p id="pw-err" class="err"></p>
+    <div class="row">
+      <button type="button" class="secondary" id="pw-cancel">Back</button>
+      <button type="submit" id="pw-go">Unlock</button>
+    </div>
+  </form>
+</div>
+
+<div id="confirm" class="modal" hidden>
+  <div class="sheet">
+    <div class="big" id="c-emoji"></div>
+    <h2 id="c-title"></h2>
+    <p id="c-body"></p>
+    <div class="row">
+      <button class="secondary" id="c-no">Not now</button>
+      <button id="c-yes"></button>
+    </div>
+  </div>
+</div>
+<div id="pick" class="modal" hidden>
+  <div class="sheet">
+    <div class="big" id="pick-emoji"></div>
+    <h2 id="pick-title"></h2>
+    <p class="pick-label">Where?</p>
+    <div class="choices" id="pick-spk"></div>
+    <p class="pick-label">What?</p>
+    <div class="choices" id="pick-fav"></div>
+    <p id="pick-cost" class="muted"></p>
+    <div class="row">
+      <button class="secondary" id="pick-no" type="button">Not now</button>
+      <button id="pick-yes" type="button">Yes, play it!</button>
+    </div>
+  </div>
+</div>
+
+<div id="phone" class="modal" hidden>
+  <div class="sheet">
+    <h2>Scan to open on a phone</h2>
+    <img id="phone-qr" class="qr" alt="QR code for the Reward Hub">
+    <p id="phone-url" class="muted"></p>
+    <p class="muted small-note">The phone needs to be on the same Wifi.</p>
+    <div class="row"><button class="secondary" id="phone-close" type="button">Close</button></div>
+  </div>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let last = null, clockSkew = 0, me = null, picking = null, pending = null, idleTimer = null;
+
+function fmt(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return m >= 60 ? `${Math.floor(m/60)}h ${m%60}m` : `${m}:${String(s).padStart(2,"0")}`;
+}
+function toast(msg, bad) {
+  const t = $("#toast"); t.textContent = msg; t.className = "toast" + (bad ? " bad" : ""); t.hidden = false;
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, 4000);
+}
+function actionText(r) {
+  if (r.action === "wifi") return r.minutes ? `Turns on the internet for ${r.minutes} minutes.` : "Turns on the internet.";
+  if (r.action === "sonos") return "Starts playing on the Sonos.";
+  return "";
+}
+async function post(path, body) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Child-Token": me ? me.token : ""}, body: JSON.stringify(body)});
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && me) { signOut("You were signed out. Pick your name again."); }
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+}
+
+// ---- signed-in child, with automatic sign-out when idle
+function poke() {
+  if (!me) return;
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => signOut("Signed out to keep your stars safe."), (me.idle_seconds - 5) * 1000);
+}
+function signIn(d) { me = d; poke(); render(); }
+function signOut(msg) {
+  if (me) fetch("/api/child/logout", {method: "POST", headers: {"X-Child-Token": me.token}});
+  me = null; clearTimeout(idleTimer); render(); if (msg) toast(msg);
+}
+["click", "keydown", "touchstart"].forEach(ev => document.addEventListener(ev, poke, {passive: true}));
+$("#done").onclick = () => signOut();
+
+// ---- rendering
+function renderActive() {
+  if (!last) return;
+  const el = $("#active"), now = Date.now()/1000 + clockSkew;
+  el.hidden = last.sessions.length === 0;
+  el.innerHTML = last.sessions.map(s => {
+    const mineToo = me && (s.who || "").split(" & ").includes(me.name);
+    const playing = s.favorite ? `<span class="now-playing">${esc(s.favorite)} on ${esc(s.speaker)}</span>` : "";
+    return `<div class="timer"><span>${s.action === "wifi" ? "📶" : "🎵"} <b>${esc(s.reward_name)}</b> for ${esc(s.who || "?")}${playing}</span>
+     <span class="count">${fmt(s.expires_at - now)} left
+       ${mineToo && s.choose ? `<button class="small light" data-change="${esc(s.rule_id)}">🔄 Change</button>` : ""}
+       ${mineToo ? `<button class="small light" data-pause="${esc(s.rule_id)}" data-label="${esc(s.reward_name)}" data-left="${Math.round(s.expires_at - now)}">⏸ Save for later</button>` : ""}</span></div>`;
+  }).join("");
+}
+function render() {
+  if (!last) return;
+  renderActive();
+  $("#picker").hidden = !!me; $("#mine").hidden = !me;
+  if (!me) {
+    $("#kids").innerHTML = last.profiles.map(p => `
+      <button class="kid" style="--c:${esc(p.color)}" data-kid="${esc(p.id)}">
+        <span class="avatar">${esc((p.name || "?")[0])}</span>
+        <span class="kname">${esc(p.name)}</span>
+        <span class="kstars">${p.balance} ⭐</span>
+        ${p.chores && p.chores.length ? `<span class="kjobs">${jobsLeft(p)}</span>` : ""}
+      </button>`).join("");
+    return;
+  }
+  const p = last.profiles.find(x => String(x.id) === String(me.id));
+  if (!p) { signOut(); return; }
+  $("#me-name").innerHTML = `Hi <b>${esc(p.name)}</b>! You have <b>${p.balance} ⭐</b>`;
+  const saved = (last.saved || []).filter(x => x.who === p.name);
+  $("#me-card").innerHTML = `<div class="two">${jobsCard(p)}
+    <section class="profile" style="--c:${esc(p.color)}">
+      <div class="sec-head"><h3>🎁 Spend your stars</h3></div>
+      ${saved.length ? `<div class="saved">${saved.map(x => `
+        <div class="saved-row"><span>${x.action === "wifi" ? "📶" : "🎵"} <b>${esc(x.pick || x.reward_name)}</b>${x.speaker ? ` on ${esc(x.speaker)}` : ""} · ${fmt(x.seconds)} saved</span>
+        <button class="small" data-resume="${esc(x.rule_id)}" data-label="${esc(x.pick || x.reward_name)}" data-left="${Math.round(x.seconds)}">▶ Use now</button></div>`).join("")}</div>` : ""}
+      <div class="rewards">
+        ${p.rewards.length ? p.rewards.map(r => {
+          const can = p.balance >= r.points;
+          return `<button class="reward ${can ? "" : "locked"}" ${can ? "" : "disabled"}
+                    data-id="${esc(r.id)}" data-name="${esc(r.name)}" data-emoji="${esc(r.emoji)}" data-points="${r.points}" data-what="${esc(actionText(r))}">
+                    <span class="emoji">${esc(r.emoji) || "🎁"}</span>
+                    <span class="name">${esc(r.name)}</span>
+                    <span class="cost">${r.points} ⭐</span>
+                    ${r.action ? `<span class="tag">${r.action === "wifi" ? "📶 Internet" : "🎵 Sonos"}</span>` : ""}
+                    ${can ? "" : `<span class="need">${r.points - p.balance} more</span>`}
+                  </button>`;
+        }).join("") : `<p class="muted">No rewards yet.</p>`}
+      </div>
+    </section></div>`;
+}
+
+// ---- today's jobs (Skylight chores; ticking one here ticks it in Skylight)
+const busy = new Set();
+function jobsLeft(p) {
+  const left = p.chores.filter(c => !c.done).length;
+  return left ? `${left} job${left > 1 ? "s" : ""} left` : "All jobs done 🎉";
+}
+function when(t) {
+  if (!t) return ["Any time", "🕒"];
+  if (t < "12:00") return ["Morning", "🌅"];
+  if (t < "17:00") return ["After school", "🎒"];
+  return ["Evening", "🌙"];
+}
+function jobsCard(p) {
+  if (!p.chores) return "";
+  const done = p.chores.filter(c => c.done).length, all = p.chores.length;
+  const groups = [];
+  for (const c of p.chores) {
+    const [label, icon] = when(c.time);
+    let g = groups.find(x => x.label === label);
+    if (!g) groups.push(g = {label, icon, items: []});
+    g.items.push(c);
+  }
+  return `<section class="profile jobs" style="--c:${esc(p.color)}">
+    <div class="sec-head"><h3>✅ Today's jobs</h3><span class="muted">${done} of ${all} done</span></div>
+    ${all ? `<div class="bar"><i style="width:${Math.round(100 * done / all)}%"></i></div>` : ""}
+    ${all && done === all ? `<p class="alldone">🎉 All done for today. Great work!</p>` : ""}
+    ${all ? groups.map(g => `<p class="when">${g.icon} ${g.label}</p>
+      <div class="chores">${g.items.map(c => `
+        <button type="button" class="chore ${c.done ? "done" : ""}" data-chore="${esc(c.id)}" data-name="${esc(c.name)}" data-points="${c.points}" ${busy.has(c.id) ? "disabled" : ""}>
+          <span class="tick">${c.done ? "✓" : ""}</span>
+          <span class="cname">${esc(c.emoji) ? esc(c.emoji) + " " : ""}${esc(c.name)}</span>
+          <span class="cpts">${c.points ? `+${c.points} ⭐` : ""}</span>
+        </button>`).join("")}</div>`).join("") : `<p class="muted">No jobs today.</p>`}
+  </section>`;
+}
+async function setChore(id, done) {
+  const p = last.profiles.find(x => String(x.id) === String(me.id));
+  const c = p && p.chores.find(x => x.id === id); if (!c) return;
+  busy.add(id); c.done = done; p.balance += done ? c.points : -c.points; render();  // show it straight away
+  try {
+    await post("/api/chore", {chore_id: id, done});
+    toast(done ? `✓ ${c.name}${c.points ? `: +${c.points} ⭐` : ""}. Nice job!` : `Un-ticked ${c.name}.`);
+  } catch (err) { toast(err.message, true); }
+  finally { busy.delete(id); load(); }
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("button.chore"); if (!b || b.disabled || !me) return;
+  const done = !b.classList.contains("done");
+  if (done) setChore(b.dataset.chore, true);
+  else ask("↩️", `Un-tick ${b.dataset.name}?`, +b.dataset.points ? `This takes back ${b.dataset.points} star${+b.dataset.points > 1 ? "s" : ""}.` : "", "Un-tick it",
+           async () => setChore(b.dataset.chore, false));
+});
+
+async function load() {
+  const d = await (await fetch("/api/kids")).json();
+  last = d; clockSkew = d.now - Date.now()/1000;
+  $("#demo").hidden = !d.demo;
+  $("#error").hidden = !d.error; $("#error").textContent = d.error || "";
+  render();
+}
+
+// ---- step 1 → password
+$("#kids").addEventListener("click", e => {
+  const b = e.target.closest("[data-kid]"); if (!b) return;
+  const p = last.profiles.find(x => String(x.id) === b.dataset.kid);
+  picking = p;
+  $("#pw-dot").textContent = "🔒";
+  $("#pw-title").textContent = `Hi ${p.name}! What's your password?`;
+  $("#pw-err").textContent = p.has_password ? "" : "You don't have a password yet. Ask a grown-up to set one.";
+  $("#pw-input").value = ""; $("#pw-input").disabled = !p.has_password; $("#pw-go").disabled = !p.has_password;
+  $("#pw").hidden = false; if (p.has_password) $("#pw-input").focus();
+});
+$("#pw-cancel").onclick = () => { $("#pw").hidden = true; picking = null; };
+$("#pw-form").onsubmit = async e => {
+  e.preventDefault();
+  if (!picking) return;
+  $("#pw-go").disabled = true;
+  try {
+    const r = await fetch("/api/child/login", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({profile_id: picking.id, pin: $("#pw-input").value})});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    $("#pw").hidden = true; picking = null; signIn(d);
+  } catch (err) { $("#pw-err").textContent = err.message; $("#pw-input").value = ""; $("#pw-input").focus(); }
+  finally { $("#pw-go").disabled = false; }
+};
+
+// ---- confirm dialogs
+function ask(emoji, title, body, yes, run) {
+  $("#c-emoji").textContent = emoji; $("#c-title").textContent = title; $("#c-body").textContent = body;
+  $("#c-yes").textContent = yes; pending = run; $("#confirm").hidden = false;
+}
+$("#c-no").onclick = () => { $("#confirm").hidden = true; pending = null; };
+$("#c-yes").onclick = async () => {
+  const run = pending; $("#confirm").hidden = true; pending = null; if (!run) return;
+  $("#c-yes").disabled = true;
+  try { await run(); } catch (err) { toast(err.message, true); }
+  finally { $("#c-yes").disabled = false; load(); }
+};
+document.addEventListener("click", e => {
+  const b = e.target.closest("button.reward"), p = e.target.closest("[data-pause]"), r = e.target.closest("[data-resume]");
+  const rw = b && !b.disabled && findReward(b.dataset.id);
+  if (rw && rw.choose) { choose(rw); return; }
+  if (b && !b.disabled) ask(b.dataset.emoji || "🎁", `Redeem ${b.dataset.name}?`, `Uses ${b.dataset.points} of your stars. ${b.dataset.what}`, "Yes, redeem!",
+    async () => { const d = await post("/api/redeem", {reward_id: b.dataset.id}); toast(`🎉 You redeemed ${d.reward}!`); });
+  if (p) ask("⏸", `Save ${p.dataset.label} for later?`, `Stops it now and saves the ${fmt(+p.dataset.left)} left.`, "Save for later",
+    async () => { const d = await post("/api/session/pause", {rule_id: p.dataset.pause}); toast(`Saved for later: ${d.reward}`); });
+  if (r) ask("▶", `Use your saved ${r.dataset.label}?`, `Starts it now for ${fmt(+r.dataset.left)}.`, "Start",
+    async () => { const d = await post("/api/saved/resume", {rule_id: r.dataset.resume, who: me.name}); toast(`${d.reward} is on!`); });
+});
+
+// ---- choose speaker + playlist (Sonos rules with "let the child choose")
+let picked = null;
+function findReward(id) {
+  for (const p of (last ? last.profiles : [])) { const r = p.rewards.find(x => String(x.id) === String(id)); if (r) return r; }
+  return null;
+}
+function choose(rw) {
+  picked = {reward: rw, speaker: rw.speakers.includes(rw.default_speaker) ? rw.default_speaker : rw.speakers[0],
+            favorite: rw.playlists.includes(rw.default_playlist) ? rw.default_playlist : rw.playlists[0]};
+  $("#pick-emoji").textContent = rw.emoji || "🎵";
+  if (rw.change) {
+    $("#pick-title").textContent = `Change what's playing?`;
+    $("#pick-cost").textContent = `Free. You keep your ${fmt(rw.left)} left.`;
+    $("#pick-yes").textContent = "Switch to this";
+  } else {
+    $("#pick-title").textContent = `Redeem ${rw.name}?`;
+    $("#pick-cost").textContent = `Uses ${rw.points} of your stars.` + (rw.minutes ? ` Plays for ${rw.minutes} minutes.` : "");
+    $("#pick-yes").textContent = "Yes, play it!";
+  }
+  drawPick(); $("#pick").hidden = false;
+}
+// "Change" on a running Sonos reward: same picker, starting from what's playing now
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-change]"); if (!b || !me) return;
+  const s = last.sessions.find(x => x.rule_id === b.dataset.change); if (!s) return;
+  choose({name: s.reward_name, emoji: "🎵", speakers: s.speakers, playlists: s.playlists, default_speaker: s.speaker, default_playlist: s.favorite,
+          change: s.rule_id, left: s.expires_at - (Date.now()/1000 + clockSkew)});
+});
+function drawPick() {
+  const rw = picked.reward;
+  const btn = (kind, v) => `<button type="button" class="choice ${picked[kind] === v ? "on" : ""}" data-${kind}="${esc(v)}">${kind === "speaker" ? "🔊 " : "🎧 "}${esc(v)}</button>`;
+  $("#pick-spk").innerHTML = rw.speakers.map(v => btn("speaker", v)).join("");
+  $("#pick-fav").innerHTML = rw.playlists.map(v => btn("favorite", v)).join("");
+}
+$("#pick").addEventListener("click", e => {
+  const c = e.target.closest(".choice"); if (!c) return;
+  if (c.dataset.speaker !== undefined) picked.speaker = c.dataset.speaker; else picked.favorite = c.dataset.favorite;
+  drawPick();
+});
+$("#pick-no").onclick = () => { $("#pick").hidden = true; picked = null; };
+$("#pick-yes").onclick = async () => {
+  if (!picked) return;
+  const pk = picked; $("#pick-yes").disabled = true;
+  try {
+    if (pk.reward.change) await post("/api/session/change", {rule_id: pk.reward.change, speaker: pk.speaker, favorite: pk.favorite});
+    else await post("/api/redeem", {reward_id: pk.reward.id, speaker: pk.speaker, favorite: pk.favorite});
+    $("#pick").hidden = true; picked = null;
+    toast(`🎉 ${pk.reward.change ? "Switched to" : "Playing"} ${pk.favorite} on ${pk.speaker}!`);
+  } catch (err) { toast(err.message, true); }
+  finally { $("#pick-yes").disabled = false; load(); }
+};
+
+// ---- QR code so phones on the same Wifi can open this page
+$("#phone-btn").onclick = async () => {
+  const d = await (await fetch("/api/phone?path=/")).json();
+  if (!d.url) { toast("This computer isn't on a network right now.", true); return; }
+  $("#phone-url").textContent = d.url;
+  $("#phone-qr").src = "/api/phone/qr.svg?path=/&t=" + Date.now();
+  $("#phone").hidden = false;
+};
+$("#phone-close").onclick = () => $("#phone").hidden = true;
+$("#phone").onclick = e => { if (e.target.id === "phone") $("#phone").hidden = true; };
+
+load(); setInterval(load, 10000); setInterval(renderActive, 1000);
+</script>
+</body>
+</html>

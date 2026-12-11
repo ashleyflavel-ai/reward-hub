@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reward Hub admin</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top wrap">
+  <h1>⚙️ Reward Hub admin</h1>
+  <span id="demo" class="pill" hidden>Demo mode</span>
+  <a class="admin-link" href="/">Kids page</a>
+</header>
+
+<div class="wrap">
+  <section id="login" class="card" hidden>
+    <h2 id="login-title">Admin PIN</h2>
+    <p class="muted" id="login-help"></p>
+    <input id="pin" type="password" inputmode="numeric" placeholder="PIN">
+    <div class="row" style="justify-content:flex-start"><button id="login-go">Continue</button></div>
+    <p id="login-err" class="err"></p>
+  </section>
+
+  <div id="main" hidden>
+    <section class="card" id="errors" hidden></section>
+
+    <section class="card">
+      <h2>Open on a phone</h2>
+      <p class="muted">Scan with a phone or tablet on the same Wifi.</p>
+      <p id="phone-warn" class="err" hidden></p>
+      <div class="qr-pair">
+        <figure><img class="qr" src="/api/phone/qr.svg?path=/" alt="QR code for the kids page"><figcaption><b>Kids page</b><br><span id="phone-kids" class="muted"></span></figcaption></figure>
+        <figure><img class="qr" src="/api/phone/qr.svg?path=/admin" alt="QR code for this admin page"><figcaption><b>Grown-ups page</b><br><span id="phone-admin" class="muted"></span></figcaption></figure>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Running now</h2>
+      <div id="sessions" class="muted">Nothing running.</div>
+      <h3>Saved for later</h3>
+      <div id="saved" class="muted">No saved time.</div>
+    </section>
+
+    <section class="card">
+      <h2>1. Skylight</h2>
+      <div id="sk-status"></div>
+      <label>Skylight email</label><input id="sk-email" autocomplete="username">
+      <label>Skylight password</label><input id="sk-pass" type="password" autocomplete="current-password">
+      <div class="row" style="justify-content:flex-start">
+        <button id="sk-go">Sign in to Skylight</button>
+        <button class="secondary" id="sk-test">Test connection</button>
+      </div>
+      <div id="sk-report" class="report"></div>
+      <label>Calendar (frame) to use</label><select id="sk-frame"></select>
+      <p class="muted">Rewards need Skylight Calendar Plus. Your password is stored in the macOS Keychain, not in a file.</p>
+    </section>
+
+    <section class="card">
+      <h2>2. Google Wifi</h2>
+      <div id="wf-status"></div>
+      <details>
+        <summary>How to connect (one-time, about 2 minutes)</summary>
+        <ol>
+          <li>Tip: use a separate Google account that you add as a manager of your Wifi in the Google Home app. This tool signs in the way the Google Home app does, which Google could flag.</li>
+          <li>In Chrome, open <code>https://accounts.google.com/EmbeddedSetup</code> and sign in with that account. Accept the terms if asked. The page may spin forever; that is fine.</li>
+          <li>Open Developer Tools → Application → Cookies → <code>accounts.google.com</code> and copy the value of the <code>oauth_token</code> cookie (starts with <code>oauth2_4/</code>).</li>
+          <li>Paste it below within a few minutes. It is exchanged once for a long-lived token kept in the macOS Keychain.</li>
+        </ol>
+      </details>
+      <label>Google account email</label><input id="wf-email">
+      <label>oauth_token cookie</label><input id="wf-token" placeholder="oauth2_4/...">
+      <div class="row" style="justify-content:flex-start"><button id="wf-go">Connect Google Wifi</button></div>
+      <h3>Devices on your Wifi</h3>
+      <div id="devices" class="devices muted">Connect first.</div>
+    </section>
+
+    <section class="card">
+      <h2>3. Sonos</h2>
+      <p class="muted">Found on your local network. To play a Spotify playlist or a Libby book, add it to <b>Sonos Favorites</b> in the Sonos app, then pick it in a rule below.</p>
+      <div id="sonos" class="muted">Looking for speakers…</div>
+      <div class="row" style="justify-content:flex-start"><button class="secondary small" id="sonos-refresh">Search again</button></div>
+    </section>
+
+    <section class="card">
+      <h2>4. Reward rules</h2>
+      <p class="muted">When a reward with this exact name is redeemed (on this site or on the Skylight calendar), do the action.</p>
+      <div id="rules"></div>
+      <div class="row" style="justify-content:flex-start">
+        <button class="secondary" id="add-wifi">+ Wifi rule</button>
+        <button class="secondary" id="add-sonos">+ Sonos rule</button>
+        <button id="save-rules">Save rules</button>
+      </div>
+      <p id="rules-msg"></p>
+    </section>
+
+    <section class="card">
+      <h2>Announcements</h2>
+      <p class="muted">The hub speaks short messages on Sonos speakers, over whatever is playing (the music dips, then comes back). Messages play on the speakers ticked for the child who redeemed.</p>
+      <div id="announce" class="muted">Loading…</div>
+    </section>
+
+    <section class="card">
+      <h2>5. Children's passwords</h2>
+      <p class="muted">Each child picks their name on the kids page and types their password before they can spend their stars. Leave blank and save to remove a password.</p>
+      <div id="children" class="devices muted">Connect Skylight first.</div>
+    </section>
+
+    <section class="card">
+      <h2>Redemption log</h2>
+      <p class="muted">Every redemption, pause, resume, end and failed attempt, in plain English. Also saved to <code>~/skylight-rewards/data/redemption-log.txt</code>.</p>
+      <div class="row" style="justify-content:flex-start">
+        <select id="wl-who" style="max-width:200px"><option value="">Everyone</option></select>
+        <a href="/api/admin/written-log.txt"><button class="secondary small" type="button">Download log</button></a>
+      </div>
+      <div id="written" class="written"></div>
+    </section>
+
+    <section class="card" id="demo-tools" hidden>
+      <h2>Demo tools</h2>
+      <div class="row" style="justify-content:flex-start">
+        <button class="secondary small" id="demo-frame">Simulate Zoe redeeming TV on the frame</button>
+        <button class="secondary small" id="demo-fail">Make the next Wifi change fail</button>
+      </div>
+      <pre id="demo-state" class="log"></pre>
+    </section>
+
+    <section class="card">
+      <h2>Activity</h2>
+      <div id="log" class="log"></div>
+    </section>
+  </div>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let status = null, devices = [], sonos = {speakers: [], favorites: []}, rules = [];
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401) { showLogin(); throw new Error("login required"); }
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+}
+function toast(msg, bad) {
+  const t = $("#toast"); t.textContent = msg; t.className = "toast" + (bad ? " bad" : ""); t.hidden = false;
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, 4000);
+}
+async function busy(btn, fn) { btn.disabled = true; try { await fn(); } catch (e) { toast(e.message, true); } finally { btn.disabled = false; } }
+
+// ---- login
+async function showLogin() {
+  const w = await (await fetch("/api/admin/whoami")).json();
+  $("#demo").hidden = !w.demo;
+  if (w.logged_in) return start();
+  $("#login").hidden = false; $("#main").hidden = true;
+  $("#login-title").textContent = w.pin_set ? "Enter admin PIN" : "Choose an admin PIN";
+  $("#login-help").textContent = w.pin_set ? "" : "This keeps the kids out of the settings. At least 4 digits.";
+}
+$("#login-go").onclick = () => busy($("#login-go"), async () => {
+  try { await api("/api/admin/login", {pin: $("#pin").value}); $("#login-err").textContent = ""; start(); }
+  catch (e) { $("#login-err").textContent = e.message; }
+});
+$("#pin").addEventListener("keydown", e => { if (e.key === "Enter") $("#login-go").click(); });
+
+// ---- main
+async function start() {
+  $("#login").hidden = true; $("#main").hidden = false;
+  await refresh();
+  loadFrames(); loadDevices(); loadSonos(); loadChildren(); loadWritten(); loadAnnounce();
+  setInterval(loadWritten, 10000);
+  setInterval(refresh, 5000);
+}
+
+function fmtLeft(sec) { sec = Math.max(0, Math.round(sec)); return `${Math.floor(sec/60)}m ${sec%60}s`; }
+
+async function refresh() {
+  status = await api("/api/admin/status");
+  $("#demo").hidden = !status.demo; $("#demo-tools").hidden = !status.demo;
+  const errs = Object.entries(status.errors);
+  $("#errors").hidden = !errs.length;
+  $("#errors").innerHTML = `<h2>Problems</h2>` + errs.map(([k, v]) => `<p class="err"><b>${esc(k)}</b>: ${esc(v)}</p>`).join("");
+  $("#sk-status").innerHTML = status.skylight.connected ? `<p class="ok">Connected${status.skylight.email ? " as " + esc(status.skylight.email) : ""}</p>` : `<p class="err">Not connected</p>`;
+  $("#wf-status").innerHTML = status.wifi.connected ? `<p class="ok">Connected${status.wifi.email ? " as " + esc(status.wifi.email) : ""}</p>` : `<p class="err">Not connected</p>`;
+  if (!$("#sk-email").value && status.skylight.email) $("#sk-email").value = status.skylight.email;
+  if (!$("#wf-email").value && status.wifi.email) $("#wf-email").value = status.wifi.email;
+  $("#sessions").innerHTML = status.sessions.length ? status.sessions.map(s => `
+    <div class="device"><span>${s.action === "wifi" ? "📺" : "🎵"} <b>${esc(s.reward_name)}</b> for ${esc(s.who)}</span>
+    <span class="state">${fmtLeft(s.expires_at - status.now)} left</span>
+    <button class="small secondary" data-pause="${esc(s.rule_id)}">⏸ Save for later</button>
+    <button class="small secondary" data-end="${esc(s.rule_id)}">End now</button></div>`).join("") : "Nothing running.";
+  $("#saved").innerHTML = status.saved.length ? status.saved.map(x => `
+    <div class="device"><span>${x.action === "wifi" ? "📺" : "🎵"} <b>${esc(x.reward_name)}</b> for ${esc(x.who)}</span>
+    <span class="state">${fmtLeft(x.seconds)} saved</span>
+    <button class="small secondary" data-resume="${esc(x.rule_id)}" data-who="${esc(x.who)}">▶ Use now</button></div>`).join("") : "No saved time.";
+  if (!rules.length && status.rules.length && !document.querySelector("#rules .rule")) { rules = structuredClone(status.rules); renderRules(); }
+  const log = await api("/api/admin/log");
+  $("#log").innerHTML = log.map(e => `<div>${esc(e.at.replace("T", " "))} · <b>${esc(e.kind)}</b> ${esc(Object.entries(e).filter(([k]) => k !== "at" && k !== "kind").map(([k, v]) => `${k}=${v}`).join(" "))}</div>`).join("") || "No activity yet.";
+  if (status.demo) $("#demo-state").textContent = JSON.stringify(await api("/api/demo/state"), null, 1);
+}
+$("#sessions").addEventListener("click", e => {
+  const b = e.target.closest("[data-end]"); if (b) busy(b, async () => { await api("/api/admin/session/end", {rule_id: b.dataset.end}); refresh(); loadDevices(); });
+  const p = e.target.closest("[data-pause]"); if (p) busy(p, async () => { const d = await api("/api/session/pause", {rule_id: p.dataset.pause}); toast(`Saved ${fmtLeft(d.saved_seconds)} for ${d.who}`); refresh(); loadDevices(); });
+});
+$("#saved").addEventListener("click", e => {
+  const r = e.target.closest("[data-resume]"); if (r) busy(r, async () => { await api("/api/saved/resume", {rule_id: r.dataset.resume, who: r.dataset.who}); toast("Started"); refresh(); loadDevices(); });
+});
+
+// ---- skylight
+function showSkylight(rep) {
+  const el = $("#sk-report");
+  if (rep.frames && rep.frames.length) {
+    $("#sk-frame").innerHTML = rep.frames.map(f => `<option value="${esc(f.id)}" ${f.id === rep.selected_frame ? "selected" : ""}>${esc(f.name)}</option>`).join("");
+  } else {
+    $("#sk-frame").innerHTML = `<option>Sign in first</option>`;
+  }
+  if (rep.error && !(rep.frames || []).length) { el.innerHTML = `<p class="err">✗ ${esc(rep.error)}</p>`; return; }
+  const frames = rep.frames.map(f => `<li>${f.id === rep.selected_frame ? "▶ " : ""}<b>${esc(f.name)}</b>
+      <span class="muted">(id ${esc(f.id)}${f.access ? ", " + esc(f.access) : ""})</span>
+      ${f.plus === false ? `<span class="err"> · no Calendar Plus, rewards won't work</span>` : f.plus ? `<span class="ok"> · Plus</span>` : ""}</li>`).join("");
+  const profiles = (rep.profiles || []).map(p => `${esc(p.name)} (${p.balance} ⭐)`).join(", ");
+  el.innerHTML = (rep.note ? `<p class="err"><b>${esc(rep.note)}</b></p>` : "") + `
+    <p class="${rep.ok ? "ok" : "err"}">${rep.ok ? "✓ Signed in" : "✗ Problem"}${rep.email ? " as " + esc(rep.email) : ""}${rep.checked_at ? ` · checked ${esc(rep.checked_at)}` : ""}</p>
+    <p><b>${rep.frames.length} frame${rep.frames.length === 1 ? "" : "s"} available:</b></p><ul>${frames}</ul>
+    ${rep.error ? `<p class="err">${esc(rep.error)}</p>` : `
+    <p><b>Profiles on the selected frame:</b> ${profiles || "none found"}</p>
+    <p><b>Rewards available:</b> ${rep.reward_count} ${rep.rewards && rep.rewards.length ? "(" + rep.rewards.map(esc).join(", ") + ")" : ""}</p>`}`;
+}
+$("#sk-go").onclick = () => busy($("#sk-go"), async () => {
+  $("#sk-report").innerHTML = `<p class="muted">Signing in and checking frames…</p>`;
+  try {
+    const rep = await api("/api/admin/skylight", {email: $("#sk-email").value, password: $("#sk-pass").value});
+    $("#sk-pass").value = ""; showSkylight(rep); refresh(); loadChildren();
+  } catch (e) { $("#sk-report").innerHTML = `<p class="err">✗ ${esc(e.message)}</p>`; throw e; }
+});
+async function loadFrames() {
+  $("#sk-report").innerHTML = `<p class="muted">Checking Skylight…</p>`;
+  try { showSkylight(await api("/api/admin/skylight/test")); }
+  catch (e) { $("#sk-report").innerHTML = `<p class="err">✗ ${esc(e.message)}</p>`; }
+}
+$("#sk-test").onclick = () => busy($("#sk-test"), loadFrames);
+$("#sk-frame").onchange = () => busy($("#sk-frame"), async () => {
+  showSkylight(await api("/api/admin/skylight/frame", {frame_id: $("#sk-frame").value})); toast("Calendar saved");
+});
+
+// ---- wifi
+$("#wf-go").onclick = () => busy($("#wf-go"), async () => {
+  await api("/api/admin/wifi", {email: $("#wf-email").value, oauth_token: $("#wf-token").value});
+  $("#wf-token").value = ""; toast("Google Wifi connected"); refresh(); loadDevices();
+});
+async function loadDevices() {
+  try { devices = await api("/api/admin/wifi/devices"); }
+  catch (e) { $("#devices").textContent = status && status.wifi.connected ? e.message : "Connect first."; return; }
+  $("#devices").classList.remove("muted");
+  $("#devices").innerHTML = devices.map(d => `
+    <div class="device"><span>${esc(d.name)}</span>
+      <span class="state">${d.connected ? "online" : "offline"} · ${d.paused ? "⏸ paused" : "▶ internet on"}</span>
+      <button class="small secondary" data-dev="${esc(d.id)}" data-paused="${d.paused ? 0 : 1}">${d.paused ? "Unpause" : "Pause"}</button></div>`).join("");
+  renderRules();
+}
+$("#devices").addEventListener("click", e => {
+  const b = e.target.closest("[data-dev]"); if (b) busy(b, async () => { await api("/api/admin/wifi/pause", {device_id: b.dataset.dev, paused: b.dataset.paused === "1"}); loadDevices(); });
+});
+
+// ---- sonos
+async function loadSonos() {
+  $("#sonos").textContent = "Looking for speakers…";
+  try {
+    sonos = await api("/api/admin/sonos");
+    $("#sonos").innerHTML = `<p><b>Speakers:</b> ${sonos.speakers.map(s => esc(s.name)).join(", ") || "none found"}</p>
+      <p><b>Sonos Favorites:</b> ${sonos.favorites.map(esc).join(", ") || "none"}</p>`;
+  } catch (e) { $("#sonos").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  renderRules(); renderAnnounce();
+}
+$("#sonos-refresh").onclick = loadSonos;
+
+// ---- rules
+function opt(list, cur, blank) {
+  return (blank ? `<option value="">${blank}</option>` : "") + list.map(v => `<option ${v === cur ? "selected" : ""}>${esc(v)}</option>`).join("");
+}
+function speakerNames(extra) {
+  const names = sonos.speakers.map(x => x.name);
+  (extra || []).forEach(n => { if (n && !names.includes(n)) names.push(n); });
+  return names;
+}
+function favNames(extra) {
+  const names = [...sonos.favorites];
+  (extra || []).forEach(n => { if (n && !names.includes(n)) names.push(n); });
+  return names;
+}
+function renderRules() {
+  $("#rules").innerHTML = rules.map((r, i) => r.action === "wifi" ? `
+    <div class="rule" data-i="${i}">
+      <div class="grid">
+        <div><label>Reward name (as in Skylight)</label><input data-k="reward_name" value="${esc(r.reward_name)}"></div>
+        <div><label>Minutes of internet</label><input data-k="minutes" type="number" min="1" value="${esc(r.minutes ?? 60)}"></div>
+      </div>
+      <label>Devices to unpause</label>
+      <div class="checks">${devices.length ? devices.map(d => `<label><input type="checkbox" data-dev="${esc(d.id)}" ${(r.device_ids || []).includes(d.id) ? "checked" : ""}> ${esc(d.name)}</label>`).join("")
+        : `<span class="muted">${(r.device_ids || []).length} device(s) selected. Connect Google Wifi to edit.</span>`}</div>
+      <div class="row" style="justify-content:flex-start"><button class="small secondary" data-del="${i}">Remove rule</button></div>
+    </div>` : `
+    <div class="rule" data-i="${i}">
+      <div class="grid">
+        <div><label>Reward name (as in Skylight)</label><input data-k="reward_name" value="${esc(r.reward_name)}"></div>
+        <div><label>Volume (0-100, blank = leave as is)</label><input data-k="volume" type="number" min="0" max="100" value="${esc(r.volume ?? "")}"></div>
+        <div><label>Stop after minutes (0 = play to the end)</label><input data-k="minutes" type="number" min="0" value="${esc(r.minutes ?? 0)}"></div>
+      </div>
+      <div class="checks"><label><input type="checkbox" data-choose ${r.choose ? "checked" : ""}> <b>Let the child choose</b> the speaker and what to play when they redeem</label></div>
+      ${r.choose ? `
+      <div class="grid">
+        <div><label>Speakers they can choose</label><div class="checks">${speakerNames(r.speakers).map(n => `<label><input type="checkbox" data-spk="${esc(n)}" ${(r.speakers || []).includes(n) ? "checked" : ""}> ${esc(n)}</label>`).join("") || `<span class="muted">No speakers found yet.</span>`}</div></div>
+        <div><label>Playlists / books they can choose</label>
+          <div class="checks"><label><input type="checkbox" data-favall ${r.favorites_all ? "checked" : ""}> <b>Every Sonos Favorite</b> (new favorites show up by themselves)</label></div>
+          ${r.favorites_all ? `<p class="muted small-note">${favNames([]).map(esc).join(" · ") || "No favorites found yet."}</p>` : `<div class="checks">${favNames(r.favorites).map(n => `<label><input type="checkbox" data-fav="${esc(n)}" ${(r.favorites || []).includes(n) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div>`}</div>
+      </div>
+      <p class="muted">Redeemed on the Skylight frame (no chance to choose)? It uses these defaults:</p>` : ""}
+      <div class="grid">
+        <div><label>${r.choose ? "Default speaker" : "Speaker"}</label><select data-k="speaker">${opt(speakerNames([r.speaker]), r.speaker, r.choose ? "First ticked" : "Choose…")}</select></div>
+        <div><label>${r.choose ? "Default playlist / book" : "Sonos Favorite (playlist or book)"}</label><select data-k="favorite">${opt(favNames([r.favorite]), r.favorite, r.choose ? "First ticked" : "None (use Spotify link)")}</select></div>
+        ${r.choose ? "" : `<div><label>…or Spotify link</label><input data-k="spotify_link" placeholder="https://open.spotify.com/playlist/..." value="${esc(r.spotify_link || "")}"></div>`}
+      </div>
+      <p class="muted small-note">📚 To offer a Libby book: in the Sonos app open Libby, find the book, add it to Sonos Favorites, then click "Search again" above and tick it here.</p>
+      <div class="row" style="justify-content:flex-start">
+        ${r.choose ? "" : `<button class="small secondary" data-test="${i}">▶ Test play</button>`}
+        <button class="small secondary" data-del="${i}">Remove rule</button>
+      </div>
+    </div>`).join("") || `<p class="muted">No rules yet.</p>`;
+}
+function readRules() {
+  document.querySelectorAll("#rules .rule").forEach(el => {
+    const r = rules[+el.dataset.i];
+    el.querySelectorAll("[data-k]").forEach(inp => {
+      let v = inp.value;
+      if (inp.type === "number") v = v === "" ? null : Number(v);
+      r[inp.dataset.k] = v;
+    });
+    if (r.action === "sonos") {
+      const ch = el.querySelector("input[data-choose]");
+      r.choose = !!(ch && ch.checked);
+      const fa = el.querySelector("input[data-favall]");
+      if (fa) r.favorites_all = fa.checked;
+      if (r.choose && el.querySelector("input[data-spk], input[data-fav]")) {
+        r.speakers = [...el.querySelectorAll("input[data-spk]:checked")].map(c => c.dataset.spk);
+        if (el.querySelector("input[data-fav]")) r.favorites = [...el.querySelectorAll("input[data-fav]:checked")].map(c => c.dataset.fav);
+      }
+    }
+    if (r.action === "wifi" && devices.length) {
+      r.device_ids = [...el.querySelectorAll("input[data-dev]:checked")].map(c => c.dataset.dev);
+      r.device_names = r.device_ids.map(id => (devices.find(d => d.id === id) || {}).name || id);
+    }
+  });
+}
+$("#rules").addEventListener("change", e => { if (e.target.matches("input[data-choose], input[data-favall]")) { readRules(); renderRules(); } });
+$("#rules").addEventListener("click", e => {
+  const del = e.target.closest("[data-del]"), test = e.target.closest("[data-test]");
+  if (del) { readRules(); rules.splice(+del.dataset.del, 1); renderRules(); }
+  if (test) { readRules(); const r = rules[+test.dataset.test]; busy(test, async () => { await api("/api/admin/sonos/test", r); toast("Playing on " + r.speaker); }); }
+});
+$("#add-wifi").onclick = () => { readRules(); rules.push({reward_name: "TV", action: "wifi", minutes: 60, device_ids: []}); renderRules(); };
+$("#add-sonos").onclick = () => { readRules(); rules.push({reward_name: "Audiobook", action: "sonos", minutes: 0, speaker: "", favorite: "", volume: 25}); renderRules(); };
+$("#save-rules").onclick = () => busy($("#save-rules"), async () => {
+  readRules();
+  const d = await api("/api/admin/rules", {rules});
+  rules = d.rules; renderRules(); toast("Rules saved"); refresh();
+});
+
+// ---- children's passwords
+async function loadChildren() {
+  let kids;
+  try { kids = await api("/api/admin/children"); } catch (e) { $("#children").textContent = e.message; return; }
+  $("#children").classList.remove("muted");
+  $("#children").innerHTML = kids.map(k => `
+    <div class="device"><span><b>${esc(k.name)}</b> · ${k.has_password ? '<span class="ok">password set</span>' : '<span class="err">no password, cannot redeem</span>'}</span>
+      <input type="password" autocomplete="new-password" placeholder="New password" data-pw="${esc(k.id)}" style="max-width:200px">
+      <button class="small" data-pwsave="${esc(k.id)}">Save</button></div>`).join("") || "No children found on this calendar.";
+  const cur = $("#wl-who").value;
+  $("#wl-who").innerHTML = `<option value="">Everyone</option>` + kids.map(k => `<option ${k.name === cur ? "selected" : ""}>${esc(k.name)}</option>`).join("");
+}
+$("#children").addEventListener("click", e => {
+  const b = e.target.closest("[data-pwsave]"); if (!b) return;
+  const inp = document.querySelector(`[data-pw="${CSS.escape(b.dataset.pwsave)}"]`);
+  busy(b, async () => { await api("/api/admin/child-password", {profile_id: b.dataset.pwsave, password: inp.value}); toast(inp.value ? "Password saved" : "Password removed"); inp.value = ""; loadChildren(); });
+});
+
+// ---- spoken announcements
+let ann = null, annKids = [];
+async function loadAnnounce() {
+  try { [ann, annKids] = await Promise.all([api("/api/admin/announce"), api("/api/admin/children")]); }
+  catch (e) { $("#announce").textContent = e.message; return; }
+  renderAnnounce();
+}
+function renderAnnounce() {
+  if (!ann) return;
+  const spk = speakerNames(Object.values(ann.speakers).flat());
+  const n = (annKids[0] && annKids[0].name) || "Alex";  // examples use your first child's name from Skylight
+  const ev = [["redeemed", `A reward is redeemed ("${n} redeemed TV. It's on for 1 hour.")`],
+              ["resumed", `Saved time is used ("${n} is using 23 saved minutes of TV.")`],
+              ["paused", `A reward is paused ("${n}, TV is paused. 23 minutes saved for later.")`],
+              ["warning", `5 minutes are left ("${n}, 5 minutes of TV left.")`],
+              ["ended", `It ends: time is up, or a grown-up turns it off ("${n}, time's up for TV. The internet is off now.")`]];
+  $("#announce").classList.remove("muted");
+  $("#announce").innerHTML = `
+    <div class="checks"><label><input type="checkbox" id="an-on" ${ann.enabled ? "checked" : ""}> <b>Speak announcements on Sonos</b></label></div>
+    <label for="an-vol">Announcement volume (5 to 100)</label>
+    <input type="number" id="an-vol" min="5" max="100" value="${ann.volume}" style="max-width:120px">
+    <p class="pick-label">Say something when…</p>
+    <div class="checks">${ev.map(([k, t]) => `<label><input type="checkbox" data-ev="${k}" ${ann.events[k] ? "checked" : ""}> ${esc(t)}</label>`).join("")}</div>
+    <p class="pick-label">Speakers for each child</p>
+    ${annKids.map(k => `<div class="rule"><b>${esc(k.name)}</b>
+      <div class="checks inline">${spk.map(n => `<label><input type="checkbox" data-ank="${esc(k.name)}" data-ans="${esc(n)}" ${(ann.speakers[k.name] || []).includes(n) ? "checked" : ""}> ${esc(n)}</label>`).join("") || '<span class="muted">No speakers found yet.</span>'}</div>
+      <button class="secondary small" data-antest="${esc(k.name)}">▶ Test on these speakers</button></div>`).join("") || '<p class="muted">Connect Skylight first.</p>'}
+    ${ann.reachable ? "" : `<p class="err">The speakers can't reach the hub because it was started with --host 127.0.0.1. Restart it with ./run.sh.</p>`}
+    <div class="row" style="justify-content:flex-start"><button id="an-save">Save announcements</button></div>`;
+}
+function readAnnounce() {
+  const speakers = {};
+  document.querySelectorAll("[data-ank]").forEach(c => { if (c.checked) (speakers[c.dataset.ank] ||= []).push(c.dataset.ans); });
+  const events = {};
+  document.querySelectorAll("[data-ev]").forEach(c => events[c.dataset.ev] = c.checked);
+  return {enabled: $("#an-on").checked, volume: +$("#an-vol").value, speakers, events};
+}
+$("#announce").addEventListener("click", e => {
+  const t = e.target.closest("[data-antest]"), s = e.target.closest("#an-save");
+  if (t) busy(t, async () => {
+    const sp = readAnnounce().speakers[t.dataset.antest] || [];
+    await api("/api/admin/announce/test", {who: t.dataset.antest, speakers: sp});
+    toast(`Saying a test on ${sp.join(" & ")}…`);
+  });
+  if (s) busy(s, async () => { await api("/api/admin/announce", readAnnounce()); ann = await api("/api/admin/announce"); renderAnnounce(); toast("Announcements saved"); });
+});
+
+// ---- written log
+async function loadWritten() {
+  const who = $("#wl-who").value;
+  const lines = await api("/api/admin/written-log" + (who ? "?who=" + encodeURIComponent(who) : ""));
+  $("#written").innerHTML = lines.map(l => `<div>${esc(l)}</div>`).join("") || `<span class="muted">Nothing logged yet.</span>`;
+}
+$("#wl-who").onchange = loadWritten;
+
+// ---- demo
+$("#demo-frame").onclick = () => busy($("#demo-frame"), async () => { await api("/api/demo/frame-redeem", {reward: "TV", who: "Zoe"}); toast("Redeemed on the frame. The hub will notice within ~10s."); });
+$("#demo-fail").onclick = () => busy($("#demo-fail"), async () => { await api("/api/demo/wifi-fail-next", {}); toast("Next Wifi change will fail"); });
+
+showLogin();
+</script>
+<script>
+(async () => {
+  const kids = await (await fetch("/api/phone?path=/")).json();
+  const adm = await (await fetch("/api/phone?path=/admin")).json();
+  document.getElementById("phone-kids").textContent = kids.url || "";
+  document.getElementById("phone-admin").textContent = adm.url || "";
+  const w = document.getElementById("phone-warn");
+  if (!kids.url) { w.textContent = "This computer isn't on a network right now."; w.hidden = false; }
+  else if (!kids.reachable) { w.textContent = "The hub was started with --host 127.0.0.1, so phones can't reach it. Restart it with ./run.sh."; w.hidden = false; }
+})();
+</script>
+</body>
+</html>

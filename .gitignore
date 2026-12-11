@@ -1,0 +1,9 @@
+# Local state and secrets never go to GitHub
+data/
+data-demo/
+*.wav
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+deploy.local
