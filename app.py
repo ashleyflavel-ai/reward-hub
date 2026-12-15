@@ -867,12 +867,12 @@ def routes(hub: Hub) -> web.RouteTableDef:
         if prof is None:
             return jerr("Unknown child")
         stored = cfg.setdefault("child_pins", {}).get(pid)
-        if not stored:
-            return jerr(f"{prof['name']} doesn't have a password yet. Ask a grown-up to set one.")
         fails = hub.child_fails.setdefault(pid, [0, 0.0])
-        if fails[1] > time.time():
+        if not stored:
+            pass  # no password set: picking your name is enough
+        elif fails[1] > time.time():
             return jerr(f"Too many wrong passwords. Try again in {int(fails[1] - time.time()) + 1} seconds.", 429)
-        if not check_pin(pin, stored):
+        elif not check_pin(pin, stored):
             fails[0] += 1
             hub.store.event("wrong_password", who=prof["name"], attempts=int(fails[0]))
             if fails[0] >= 5:

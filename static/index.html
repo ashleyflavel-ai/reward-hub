@@ -240,15 +240,25 @@ async function load() {
 }
 
 // ---- step 1 → password
-$("#kids").addEventListener("click", e => {
+async function childLogin(profileId, pin) {
+  const r = await fetch("/api/child/login", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({profile_id: profileId, pin})});
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error);
+  return d;
+}
+$("#kids").addEventListener("click", async e => {
   const b = e.target.closest("[data-kid]"); if (!b) return;
   const p = last.profiles.find(x => String(x.id) === b.dataset.kid);
+  if (!p.has_password) {  // no password set: a tap on your name signs you in
+    try { signIn(await childLogin(p.id, "")); } catch (err) { toast(err.message, true); }
+    return;
+  }
   picking = p;
   $("#pw-dot").textContent = "🔒";
   $("#pw-title").textContent = `Hi ${p.name}! What's your password?`;
-  $("#pw-err").textContent = p.has_password ? "" : "You don't have a password yet. Ask a grown-up to set one.";
-  $("#pw-input").value = ""; $("#pw-input").disabled = !p.has_password; $("#pw-go").disabled = !p.has_password;
-  $("#pw").hidden = false; if (p.has_password) $("#pw-input").focus();
+  $("#pw-err").textContent = "";
+  $("#pw-input").value = ""; $("#pw-input").disabled = false; $("#pw-go").disabled = false;
+  $("#pw").hidden = false; $("#pw-input").focus();
 });
 $("#pw-cancel").onclick = () => { $("#pw").hidden = true; picking = null; };
 $("#pw-form").onsubmit = async e => {
@@ -256,9 +266,7 @@ $("#pw-form").onsubmit = async e => {
   if (!picking) return;
   $("#pw-go").disabled = true;
   try {
-    const r = await fetch("/api/child/login", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({profile_id: picking.id, pin: $("#pw-input").value})});
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.error);
+    const d = await childLogin(picking.id, $("#pw-input").value);
     $("#pw").hidden = true; picking = null; signIn(d);
   } catch (err) { $("#pw-err").textContent = err.message; $("#pw-input").value = ""; $("#pw-input").focus(); }
   finally { $("#pw-go").disabled = false; }

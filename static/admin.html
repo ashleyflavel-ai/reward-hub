@@ -102,7 +102,7 @@
 
     <section class="card">
       <h2>5. Children's passwords</h2>
-      <p class="muted">Each child picks their name on the kids page and types their password before they can spend their stars. Leave blank and save to remove a password.</p>
+      <p class="muted">Optional. A child with a password types it after picking their name; a child without one signs in with a tap. Leave blank and save to remove a password.</p>
       <div id="children" class="devices muted">Connect Skylight first.</div>
     </section>
 
@@ -374,7 +374,7 @@ async function loadChildren() {
   try { kids = await api("/api/admin/children"); } catch (e) { $("#children").textContent = e.message; return; }
   $("#children").classList.remove("muted");
   $("#children").innerHTML = kids.map(k => `
-    <div class="device"><span><b>${esc(k.name)}</b> · ${k.has_password ? '<span class="ok">password set</span>' : '<span class="err">no password, cannot redeem</span>'}</span>
+    <div class="device"><span><b>${esc(k.name)}</b> · ${k.has_password ? '<span class="ok">password set</span>' : '<span class="muted">no password, signs in with a tap</span>'}</span>
       <input type="password" autocomplete="new-password" placeholder="New password" data-pw="${esc(k.id)}" style="max-width:200px">
       <button class="small" data-pwsave="${esc(k.id)}">Save</button></div>`).join("") || "No children found on this calendar.";
   const cur = $("#wl-who").value;
